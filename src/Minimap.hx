@@ -174,12 +174,12 @@ class Minimap extends Sprite {
 		var footerTop = HEADER_H + DEFAULT_MAP_H + PAD;
 		addChild(footer);
 		var counterTop = footerTop + (FOOTER_H + PAD - 18) / 2;
-		var xpLeft = PAD + 48;
+		var xpLeft = PAD + 70;
 		assets = new AssetLoadingComponent(ctx.core.facade);
 		addCounterIcon("Resources/Art2D/UI/db_UI_HUD.swf", "coin_icon", PAD, footerTop, 19);
 		addCounterIcon("Resources/Art2D/Doobers/db_items_doobers.swf", "doober_xp_star", xpLeft + 0.75, footerTop, 16.5);
-		goldLabel = label(new TextFormat("Arial", 12, 0xFFD700, true), PAD + 18, counterTop, 28);
-		xpLabel = label(new TextFormat("Arial", 12, 0x58C9FF, true), xpLeft + 18, counterTop, 24);
+		goldLabel = label(new TextFormat("Arial", 12, 0xFFD700, true), PAD + 18, counterTop, 46);
+		xpLabel = label(new TextFormat("Arial", 12, 0x58C9FF, true), xpLeft + 18, counterTop, 46);
 		footer.addChild(goldLabel);
 		footer.addChild(xpLabel);
 		goldLabel.text = "0";
@@ -276,7 +276,9 @@ class Minimap extends Sprite {
 				try {
 					if (grid != null)
 						tile = grid.getTileAtPosition(position);
-				} catch (_:Dynamic) {}
+				} catch (error:Dynamic) {
+					ErrorLog.report(ctx, "reading a gate tile", error);
+				}
 				var mode = exitTiles.get(key);
 				var color = exitColors.get(key);
 				content.push(GateDetails.describe(id, mode, color, tile));
@@ -438,7 +440,7 @@ class Minimap extends Sprite {
 
 	function resizePanel(width:Float, height:Float):Void {
 		var fixedHeight = PANEL_H - DEFAULT_MAP_H + gateDetailsHeight;
-		mapWidth = Math.max(DEFAULT_MAP_W, width - PAD * 2);
+		mapWidth = Math.max(228, width - PAD * 2);
 		mapHeight = Math.max(70, height - fixedHeight);
 		placement.mapWidth = mapWidth;
 		placement.mapHeight = mapHeight;
@@ -512,10 +514,7 @@ class Minimap extends Sprite {
 	}
 
 	static function formatCounter(amount:Float):String {
-		if (Math.abs(amount) < 10000)
-			return Std.string(amount);
-		var sign = amount < 0 ? "-" : "";
-		return sign + Math.floor(Math.abs(amount) / 1000) + "k";
+		return CounterText.format(amount);
 	}
 
 	public function setShown(shown:Bool):Void {
@@ -611,8 +610,9 @@ class Minimap extends Sprite {
 				var mode = GateColors.resolveMode(tile, tileId, exitTiles.get(key));
 				exitTiles.set(key, mode);
 				color = GateColors.forTile(tile, mode);
-			} catch (_:Dynamic) {
+			} catch (error:Dynamic) {
 				// Keep the exit visible while its actors are unavailable.
+				ErrorLog.report(ctx, "reading an exit gate's state", error);
 			}
 			if (exitColors.get(key) != color) {
 				exitColors.set(key, color);
@@ -673,7 +673,7 @@ class Minimap extends Sprite {
 			return;
 		if (clipAfter >= 0 && now >= clipAfter && floor != null && floor.box2DWorld != null) {
 			clipAfter = -1;
-			updateWalls();
+			updateWalls(true);
 			clipExitToWalls();
 		}
 
@@ -791,12 +791,24 @@ class Minimap extends Sprite {
 		pen.lineTo(x + vx * length - vy * width * 0.5, y + vy * length + vx * width * 0.5);
 	}
 
-	function updateWalls():Void {
+	/**
+	 * Redraws the walls only when the wall set changed (a gate opened, a wall broke, bodies moved): the check
+	 * walks the bodies without drawing, and redrawing every wall each second made the map re-rasterise for
+	 * nothing. `force` redraws anyway (new floor, exit clipping).
+	 */
+	function updateWalls(force:Bool = false):Void {
+		var floor = currentFloor();
+		if (floor == null || floor.box2DWorld == null) {
+			wallLayer.graphics.clear();
+			wallSignature = "";
+			return;
+		}
+		var signature = wallSet(floor);
+		if (!force && signature == wallSignature)
+			return;
+		wallSignature = signature;
 		var pen = wallLayer.graphics;
 		pen.clear();
-		var floor = currentFloor();
-		if (floor == null || floor.box2DWorld == null)
-			return;
 
 		var body = floor.box2DWorld.GetBodyList();
 		while (body != null) {
@@ -813,6 +825,24 @@ class Minimap extends Sprite {
 			}
 			body = body.GetNext();
 		}
+	}
+
+	var wallSignature = "";
+
+	/** Count and summed positions of the active wall bodies: changes when a wall appears, goes or moves. */
+	function wallSet(floor:DistributedDungeonFloor):String {
+		var count = 0;
+		var sum = 0.;
+		var body = floor.box2DWorld.GetBodyList();
+		while (body != null) {
+			if (body.IsActive()) {
+				var position = body.GetPosition();
+				count++;
+				sum += position.x * 31 + position.y;
+			}
+			body = body.GetNext();
+		}
+		return count + ":" + Math.round(sum * 100);
 	}
 
 	function isTrapBody(body:B2Body, floor:DistributedDungeonFloor):Bool {
@@ -847,10 +877,8 @@ class Minimap extends Sprite {
 		var boundary = new BitmapData(pixelWidth, pixelHeight, true, 0);
 		boundary.draw(wallLayer, transform);
 		var exterior = new BitmapData(pixelWidth, pixelHeight, false, 0xFFFFFF);
-		for (y in 0...pixelHeight)
-			for (x in 0...pixelWidth)
-				if ((boundary.getPixel32(x, y) >>> 24) > 16)
-					exterior.setPixel(x, y, 0);
+		// Wall pixels (alpha above 16) turn black in one native pass, not one call per pixel.
+		exterior.threshold(boundary, boundary.rect, new openfl.geom.Point(), ">", 0x10000000, 0xFF000000, 0xFF000000, false);
 		// Seed each edge, including disconnected exterior pockets at tile edges.
 		for (x in 0...pixelWidth) {
 			if (exterior.getPixel(x, 0) == 0xFFFFFF)
@@ -867,13 +895,21 @@ class Minimap extends Sprite {
 		var background = new BitmapData(pixelWidth, pixelHeight, true, 0);
 		background.draw(exitLayer, transform);
 		var correction = new BitmapData(pixelWidth, pixelHeight, true, 0);
-		for (y in 0...pixelHeight)
-			for (x in 0...pixelWidth) {
-				if (exterior.getPixel(x, y) == 0x123456 && GateColors.isGateColor(background.getPixel(x, y))) {
-					var color = ((x + y) % 18 < 2) ? palette.hatch : palette.outside;
-					correction.setPixel32(x, y, 0xFF000000 | color);
+		// Gate colours exist only on the exit tiles: only their pixels are checked.
+		var size = TILE_SIZE * scale * density;
+		for (position in exitPositions) {
+			var left = Std.int(Math.max(0, Math.floor((offX + (position.x - minX) * scale) * density)));
+			var top = Std.int(Math.max(0, Math.floor((offY + (position.y - minY) * scale) * density)));
+			var right = Std.int(Math.min(pixelWidth, Math.ceil(left + size) + 1));
+			var bottom = Std.int(Math.min(pixelHeight, Math.ceil(top + size) + 1));
+			for (y in top...bottom)
+				for (x in left...right) {
+					if (exterior.getPixel(x, y) == 0x123456 && GateColors.isGateColor(background.getPixel(x, y))) {
+						var color = ((x + y) % 18 < 2) ? palette.hatch : palette.outside;
+						correction.setPixel32(x, y, 0xFF000000 | color);
+					}
 				}
-			}
+		}
 		boundary.dispose();
 		exterior.dispose();
 		background.dispose();
@@ -1046,9 +1082,11 @@ class Minimap extends Sprite {
 		roomMask.graphics.endFill();
 
 		drawExitTiles();
-		updateWalls();
-		// Let the first map frame render before computing the exit clipping.
+		// Let the first map frame render before computing the exit clipping. With exits the walls are drawn then
+		// (once, 120 ms later), so the floor-start work is split over two frames instead of drawn twice.
 		clipAfter = exitPositions.length == 0 ? -1 : Lib.getTimer() + 120;
+		if (clipAfter < 0)
+			updateWalls(true);
 		drawnFloor = currentFloor();
 		nextMarkerRefresh = 0;
 		nextWallRefresh = Lib.getTimer() + WALL_REFRESH_MS;

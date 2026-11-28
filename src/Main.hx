@@ -230,7 +230,9 @@ class Main extends Mod {
 			var value:Null<Int> = null;
 			try {
 				value = Std.parseInt(Std.string(Reflect.getProperty(obj, n)));
-			} catch (_:Dynamic) {}
+			} catch (error:Dynamic) {
+				ErrorLog.report(ctx, "reading the gold balance (" + n + ")", error);
+			}
 			if (value != null)
 				return value;
 		}

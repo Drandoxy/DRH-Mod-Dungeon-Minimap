@@ -9,7 +9,7 @@ Click the **castle button** to show full gate type codes below the gold and XP c
 
 Exit colors follow Xk's Minimap: orange for a trigger, purple for enemy kills, cyan for a breakable blocker, green for open, red for closed, and grey for unknown.
 
-Press **Ctrl + Shift + M** to turn the map on or off. You can rebind it in Settings → Controls. Turning it off releases the map graphics and stops updates. The mod remembers whether it was on.
+Press **Ctrl + Shift + M** to turn the map on or off. You can rebind it in Settings -> Controls. Turning it off releases the map graphics and stops updates. The mod remembers whether it was on.
 
 Based on [Xk's Minimap](https://github.com/Xkaka505/DRH-Mod-Minimap). Use one minimap mod at a time. This mod can run alongside [Party DPS Meter](https://github.com/Drandoxy/DRH-Mod-Party-DPS-Meter), which uses the same player colors.
 <!-- /drh:show -->
@@ -55,7 +55,7 @@ One screenshot per palette, ordered by first appearance in the campaign.
   </tr>
 </table>
 
-Requires DRH 18 and Mod API 1.4.0 or a compatible later 1.x version. [GPLv3](LICENSE).
+Requires DRH 18 or 19 and Mod API 1.4.0 or a compatible later 1.x version. [GPLv3](LICENSE).
 
 Footer button icons are from [Lucide](https://lucide.dev), with their license included in `Resources/lucide-LICENSE.txt`.
 

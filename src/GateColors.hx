@@ -46,10 +46,8 @@ class GateColors {
 		if (tile == null)
 			return UNKNOWN;
 		var actors:Dynamic = Reflect.getProperty(tile, "NPCGameObjects");
-		if (mode == "PLATE_KILLS_TRAP")
-			return PURPLE;
 		if (actors == null || mode == "NONE")
-			return UNKNOWN;
+			return mode == "PLATE_KILLS_TRAP" ? PURPLE : UNKNOWN;
 		var found = false;
 		var closed = false;
 		var unreadable = false;
@@ -86,7 +84,11 @@ class GateColors {
 				continue;
 			}
 			closed = true;
-			if (Reflect.getProperty(actor, "isAttackable") == true)
+			// The native getter is gmNpc.IsAttackable && triggerState.
+			// Use authored gate data if the reflected getter is unavailable.
+			var canAttack:Dynamic = Reflect.getProperty(actor, "isAttackable");
+			var authored:Dynamic = gm == null ? null : Reflect.field(gm, "IsAttackable");
+			if (canAttack == true || (canAttack == null && (authored == true || authored == 1)))
 				breakable = true;
 		}
 		if (breakable)
@@ -94,12 +96,12 @@ class GateColors {
 		if (closed || mode == "PLATE_TRAP") {
 			return switch (mode) {
 				case "PLATE", "PLATE_TRAP": ORANGE;
-				case "KILLS", "PLATE_KILLS": PURPLE;
+				case "KILLS", "PLATE_KILLS", "PLATE_KILLS_TRAP": PURPLE;
 				default: RED;
 			};
 		}
 		if (found && !unreadable)
 			return GREEN;
-		return UNKNOWN;
+		return mode == "PLATE_KILLS_TRAP" ? PURPLE : UNKNOWN;
 	}
 }

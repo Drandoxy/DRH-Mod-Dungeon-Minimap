@@ -8,3 +8,4 @@ __pycache__/
 /gate_logging.enabled
 /gate-logs/
 *.jsonl
+/verification.json

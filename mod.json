@@ -2,12 +2,12 @@
   "id": "dungeon_minimap",
   "name": "Dungeon Minimap",
   "description": "A zoomable dungeon map with walls, chests, party markers, and gold and XP counters.",
-  "version": "0.1.16",
+  "version": "0.1.20",
   "author": "Drandox",
   "api": "1.4.0",
   "entry": "Main",
   "uses": [
     "extends"
   ],
-  "drh": "18"
+  "drh": "18-19"
 }
