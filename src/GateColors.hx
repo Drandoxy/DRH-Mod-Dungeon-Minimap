@@ -1,5 +1,8 @@
 package mods.dungeon_minimap;
 
+import distributedObjects.NPCGameObject;
+import dungeon.Tile;
+
 /** Gate lookup and color convention adapted from Xk's Minimap (GPLv3). */
 class GateColors {
 	static inline final ORANGE = 0xF0A030;
@@ -13,82 +16,68 @@ class GateColors {
 		return color == ORANGE || color == PURPLE || color == CYAN || color == GREEN || color == RED || color == UNKNOWN;
 	}
 
+	/**
+	 * The NPCs standing on a tile, read through the game's typed members, not Reflect: on DRH 20 every door showed
+	 * the grey "unknown" colour with the reflected reads.
+	 */
+	public static function actorsOn(tile:Dynamic):Array<NPCGameObject> {
+		var entries:Array<NPCGameObject> = [];
+		var typed:Tile = Std.downcast(tile, Tile);
+		if (typed == null || typed.NPCGameObjects == null)
+			return entries;
+		var iterator = typed.NPCGameObjects.iterator();
+		while (iterator.hasNext()) {
+			var raw:Dynamic = iterator.next();
+			var npc:NPCGameObject = Std.downcast(raw, NPCGameObject);
+			if (npc != null)
+				entries.push(npc);
+		}
+		return entries;
+	}
+
+	public static function constantOf(npc:NPCGameObject):Null<String> {
+		var gm = npc.gmNpc;
+		return gm == null || gm.Constant == null ? null : Std.string(gm.Constant);
+	}
+
 	/** This tile ID is shared by Dino (three plates) and Tribal (NPC life trigger). */
 	public static function resolveMode(tile:Dynamic, tileId:String, mode:String):String {
 		if (tileId != "124.1320354772680" || tile == null)
 			return mode;
-		var actors:Dynamic = Reflect.getProperty(tile, "NPCGameObjects");
-		var entries:Array<Dynamic> = [];
-		if (actors == null)
-			return mode;
-		if (Std.isOfType(actors, Array))
-			entries = cast actors;
-		else {
-			var fn = Reflect.field(actors, "iterator");
-			if (fn != null) {
-				var it:Dynamic = Reflect.callMethod(actors, fn, []);
-				while (it.hasNext())
-					entries.push(it.next());
-			}
-		}
-		for (actor in entries) {
-			var gm = Reflect.getProperty(actor, "gmNpc");
-			var name = gm == null ? null : Reflect.field(gm, "Constant");
-			if (name == "JURASSIC_DINO_EXIT_GATE_A")
+		for (actor in actorsOn(tile))
+			if (constantOf(actor) == "JURASSIC_DINO_EXIT_GATE_A")
 				return "PLATE";
-		}
 		return mode;
 	}
 
 	public static function forTile(tile:Dynamic, mode:String):Int {
 		if (mode == "BOSS_CLEAR")
 			return PURPLE;
-		if (tile == null)
+		if (tile == null || Std.downcast(tile, Tile) == null)
 			return UNKNOWN;
-		var actors:Dynamic = Reflect.getProperty(tile, "NPCGameObjects");
-		if (actors == null || mode == "NONE")
-			return mode == "PLATE_KILLS_TRAP" ? PURPLE : UNKNOWN;
+		if (mode == "NONE")
+			return UNKNOWN;
 		var found = false;
 		var closed = false;
-		var unreadable = false;
 		var breakable = false;
-		var entries:Array<Dynamic> = [];
-		if (Std.isOfType(actors, Array)) {
-			entries = cast actors;
-		} else {
-			var enumerate = Reflect.field(actors, "iterator");
-			if (enumerate == null)
-				return UNKNOWN;
-			var iterator:Dynamic = Reflect.callMethod(actors, enumerate, []);
-			while (iterator.hasNext())
-				entries.push(iterator.next());
-		}
-		for (actor in entries) {
-			var type = Std.parseInt(Std.string(Reflect.getProperty(actor, "type")));
-			if (type == null || type < 2000000 || type >= 3000000)
+		for (actor in actorsOn(tile)) {
+			var type:Int = cast actor.type;
+			if (type < 2000000 || type >= 3000000)
 				continue;
 			var suffix = type % 10000;
-			var triggered = Reflect.getProperty(actor, "triggerState");
+			var triggered = actor.triggerState;
 			if (mode == "PLATE_TRAP" && suffix == 301)
-				return triggered == true ? GREEN : (triggered == false ? ORANGE : UNKNOWN);
-			var gm = Reflect.getProperty(actor, "gmNpc");
-			var constant = gm == null ? null : Reflect.field(gm, "Constant");
-			var isExit = constant != null && Std.string(constant).indexOf("EXIT_GATE") >= 0;
+				return triggered ? GREEN : ORANGE;
+			var constant = constantOf(actor);
+			var isExit = constant != null && constant.indexOf("EXIT_GATE") >= 0;
 			if (suffix != 101 && suffix != 201 && !isExit)
 				continue;
 			found = true;
-			if (triggered == false)
+			if (!triggered)
 				continue;
-			if (triggered != true) {
-				unreadable = true;
-				continue;
-			}
 			closed = true;
 			// The native getter is gmNpc.IsAttackable && triggerState.
-			// Use authored gate data if the reflected getter is unavailable.
-			var canAttack:Dynamic = Reflect.getProperty(actor, "isAttackable");
-			var authored:Dynamic = gm == null ? null : Reflect.field(gm, "IsAttackable");
-			if (canAttack == true || (canAttack == null && (authored == true || authored == 1)))
+			if (actor.isAttackable)
 				breakable = true;
 		}
 		if (breakable)
@@ -100,7 +89,7 @@ class GateColors {
 				default: RED;
 			};
 		}
-		if (found && !unreadable)
+		if (found)
 			return GREEN;
 		return mode == "PLATE_KILLS_TRAP" ? PURPLE : UNKNOWN;
 	}

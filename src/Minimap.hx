@@ -861,6 +861,9 @@ class Minimap extends Sprite {
 		return kind.indexOf("TRAP") >= 0 || kind.indexOf("SPIKE") >= 0 || kind.indexOf("FLAME_JET") >= 0;
 	}
 
+	/** The clipping skip is logged once per session, not every floor. */
+	var clipSkipLogged = false;
+
 	/** Flood only exterior space, using collision geometry as the boundary. */
 	function clipExitToWalls():Void {
 		if (clippedExit != null) {
@@ -878,7 +881,7 @@ class Minimap extends Sprite {
 		boundary.draw(wallLayer, transform);
 		var exterior = new BitmapData(pixelWidth, pixelHeight, false, 0xFFFFFF);
 		// Wall pixels (alpha above 16) turn black in one native pass, not one call per pixel.
-		exterior.threshold(boundary, boundary.rect, new openfl.geom.Point(), ">", 0x10000000, 0xFF000000, 0xFF000000, false);
+		var wallPixels = exterior.threshold(boundary, boundary.rect, new openfl.geom.Point(), ">", 0x10000000, 0xFF000000, 0xFF000000, false);
 		// Seed each edge, including disconnected exterior pockets at tile edges.
 		for (x in 0...pixelWidth) {
 			if (exterior.getPixel(x, 0) == 0xFFFFFF)
@@ -895,6 +898,8 @@ class Minimap extends Sprite {
 		var background = new BitmapData(pixelWidth, pixelHeight, true, 0);
 		background.draw(exitLayer, transform);
 		var correction = new BitmapData(pixelWidth, pixelHeight, true, 0);
+		var gatePixels = 0;
+		var hidden = 0;
 		// Gate colours exist only on the exit tiles: only their pixels are checked.
 		var size = TILE_SIZE * scale * density;
 		for (position in exitPositions) {
@@ -904,7 +909,11 @@ class Minimap extends Sprite {
 			var bottom = Std.int(Math.min(pixelHeight, Math.ceil(top + size) + 1));
 			for (y in top...bottom)
 				for (x in left...right) {
-					if (exterior.getPixel(x, y) == 0x123456 && GateColors.isGateColor(background.getPixel(x, y))) {
+					var gate = GateColors.isGateColor(background.getPixel(x, y));
+					if (gate)
+						gatePixels++;
+					if (gate && exterior.getPixel(x, y) == 0x123456) {
+						hidden++;
 						var color = ((x + y) % 18 < 2) ? palette.hatch : palette.outside;
 						correction.setPixel32(x, y, 0xFF000000 | color);
 					}
@@ -913,6 +922,16 @@ class Minimap extends Sprite {
 		boundary.dispose();
 		exterior.dispose();
 		background.dispose();
+		// Without any wall pixels every exit counts as outside the rooms and would be painted over completely
+		// (DRH 20 draws the wall layer into the bitmap as empty), so the exits are left as they are.
+		if (wallPixels == 0 || (gatePixels > 0 && hidden >= gatePixels)) {
+			if (!clipSkipLogged) {
+				clipSkipLogged = true;
+				ctx.log("Exit clipping skipped: the drawn wall boundary is empty (walls " + wallPixels + ", gate pixels " + gatePixels + ")");
+			}
+			correction.dispose();
+			return;
+		}
 		clippedExit = new Bitmap(correction);
 		clippedExit.scaleX = clippedExit.scaleY = 1 / density;
 		map.addChild(clippedExit);
