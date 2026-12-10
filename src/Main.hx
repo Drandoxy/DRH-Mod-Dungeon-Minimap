@@ -30,7 +30,11 @@ class Main extends Mod {
 	// UI choices kept here because each floor creates a new Minimap
 	var endingFloor:DistributedDungeonFloor;
 	var nextVisibilityCheck = 0;
-	var waitingRenderers = ["mKillSwitchRenderer", "mVictoryRenderer", "mDefeatRenderer"];
+	/** When the current floor began; the map stays hidden for its first half second (gates still loading). */
+	var floorEnteredAt = -100000;
+	// Not the kill switch (dungeon modifier) banner: it plays mid-screen as every 4th floor starts, and waiting for
+	// it kept the map hidden for about 3 s on those floors.
+	var waitingRenderers = ["mVictoryRenderer", "mDefeatRenderer"];
 	var mapPlacement:PanelPlacement = new PanelPlacement();
 	var resetToast:openfl.display.Sprite;
 	var resetToastUntil = 0;
@@ -163,6 +167,7 @@ class Main extends Mod {
 			&& floor != endingFloor
 			&& minimap != null
 			&& !isWaiting(floor)
+			&& now - floorEnteredAt >= Minimap.SETTLE_MS
 			&& !settingsOpen();
 		if (minimap != null && minimap.visible != shown)
 			minimap.setShown(shown);
@@ -198,6 +203,7 @@ class Main extends Mod {
 			gold = 0;
 			goldBase = currentTotal();
 		}
+		floorEnteredAt = openfl.Lib.getTimer();
 		createMinimap();
 	}
 

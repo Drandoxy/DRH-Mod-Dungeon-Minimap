@@ -7,7 +7,7 @@ Use **- / +** to zoom. At higher zoom, the map follows you. Drag inside the map 
 
 Click the **castle button** to show full gate type codes below the gold and XP counters. Green means gate details are enabled. For a color report, include the map, these details, and the gate in the game in your screenshot. Details show the exact tile ID, assigned mode, map color, full exit gate code/name, and trigger/breakable state, without listing unrelated props. Click again to hide them.
 
-Exit colors follow Xk's Minimap: orange for a trigger, purple for enemy kills, cyan for a breakable blocker, green for open, red for closed, and grey for unknown.
+Exit colors follow Xk's Minimap: orange for a trigger, purple for enemy kills, cyan for a breakable blocker, green for open, red for closed, and grey for unknown. When a far gate has not loaded yet, its exit shows the color its room layout predicts, striped with grey, until the gate itself arrives.
 
 Press **Ctrl + Shift + M** to turn the map on or off. You can rebind it in Settings -> Controls. Turning it off releases the map graphics and stops updates. The mod remembers whether it was on.
 

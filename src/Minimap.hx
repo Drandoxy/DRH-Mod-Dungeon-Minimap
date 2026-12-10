@@ -46,6 +46,8 @@ class Minimap extends Sprite {
 	// Refresh rates
 	static inline final MARKER_REFRESH_MS = 120;
 	static inline final WALL_REFRESH_MS = 1000;
+	/** Half a second into a floor before the map shows and before an unloaded gate gets its predicted colour. */
+	public static inline final SETTLE_MS = 500;
 
 	var ctx:Context;
 	var refs:Refs;
@@ -82,6 +84,11 @@ class Minimap extends Sprite {
 	var exitModes:Map<String, String> = new Map();
 	var exitTiles:Map<String, String> = new Map();
 	var exitColors:Map<String, Int> = new Map();
+	/** 1 while an exit shows its predicted colour (its gate not loaded yet), 0 once the real gate decides. */
+	var exitPredicted:Map<String, Int> = new Map();
+	var nextExitCheck = 0;
+	/** When this floor's map was created (each floor creates a new one). */
+	var createdAt = 0;
 	var exitPositions:Array<Vector3D> = [];
 
 	// Drawing state
@@ -122,6 +129,7 @@ class Minimap extends Sprite {
 
 	public function new(ctx:Context, refs:Refs, startTime:Int, placement:PanelPlacement) {
 		super();
+		createdAt = Lib.getTimer();
 		this.ctx = ctx;
 		this.placement = placement;
 		zoomLevel = placement.zoom;
@@ -177,7 +185,8 @@ class Minimap extends Sprite {
 		var xpLeft = PAD + 70;
 		assets = new AssetLoadingComponent(ctx.core.facade);
 		addCounterIcon("Resources/Art2D/UI/db_UI_HUD.swf", "coin_icon", PAD, footerTop, 19);
-		addCounterIcon("Resources/Art2D/Doobers/db_items_doobers.swf", "doober_xp_star", xpLeft + 0.75, footerTop, 16.5);
+		// Embedded: on DRH 20 the doober SWF no longer exists (loading it failed on every floor).
+		placeCounterIcon(XpStarArt.bitmap(), xpLeft + 0.75, footerTop, 16.5);
 		goldLabel = label(new TextFormat("Arial", 12, 0xFFD700, true), PAD + 18, counterTop, 46);
 		xpLabel = label(new TextFormat("Arial", 12, 0x58C9FF, true), xpLeft + 18, counterTop, 46);
 		footer.addChild(goldLabel);
@@ -357,15 +366,17 @@ class Minimap extends Sprite {
 	}
 
 	function addCounterIcon(path:String, symbol:String, x:Float, footerTop:Float, size:Float):Void {
-		loadIcon(path, symbol, function(art) {
-			counterArt.push(art);
-			var icon = new Bitmap(art);
-			icon.smoothing = true;
-			icon.scaleX = icon.scaleY = size / Math.max(art.width, art.height);
-			icon.x = x + (19 - icon.width) / 2;
-			icon.y = footerTop + (FOOTER_H + PAD - icon.height) / 2;
-			footer.addChild(icon);
-		});
+		loadIcon(path, symbol, function(art) placeCounterIcon(art, x, footerTop, size));
+	}
+
+	function placeCounterIcon(art:BitmapData, x:Float, footerTop:Float, size:Float):Void {
+		counterArt.push(art);
+		var icon = new Bitmap(art);
+		icon.smoothing = true;
+		icon.scaleX = icon.scaleY = size / Math.max(art.width, art.height);
+		icon.x = x + (19 - icon.width) / 2;
+		icon.y = footerTop + (FOOTER_H + PAD - icon.height) / 2;
+		footer.addChild(icon);
 	}
 
 	function loadChestIcon(id:UInt):Void {
@@ -522,7 +533,12 @@ class Minimap extends Sprite {
 		if (!shown) {
 			controls.finish(null);
 			endPan(null);
+			return;
 		}
+		// Appearing (half a second into a floor): exits get their current or predicted colour at once.
+		nextExitCheck = 0;
+		if (ready && refreshExitColors())
+			drawExitTiles();
 	}
 
 	/** The floor the local hero is on (same path as the original AS3 code). */
@@ -575,6 +591,7 @@ class Minimap extends Sprite {
 	function refreshExits():Void {
 		exitTiles = new Map();
 		exitColors = new Map();
+		exitPredicted = new Map();
 		exitPositions = [];
 		var floor = ctx.state.floor;
 		if (floor == null)
@@ -610,6 +627,14 @@ class Minimap extends Sprite {
 				var mode = GateColors.resolveMode(tile, tileId, exitTiles.get(key));
 				exitTiles.set(key, mode);
 				color = GateColors.forTile(tile, mode);
+				var settled = Lib.getTimer() - createdAt >= SETTLE_MS;
+				var guess = settled && color == GateColors.UNKNOWN && (tile == null || !GateColors.hasGate(tile)) ? 1 : 0;
+				if (guess == 1)
+					color = GateColors.predicted(mode);
+				if (exitPredicted.get(key) != guess) {
+					exitPredicted.set(key, guess);
+					changed = true;
+				}
 			} catch (error:Dynamic) {
 				// Keep the exit visible while its actors are unavailable.
 				ErrorLog.report(ctx, "reading an exit gate's state", error);
@@ -638,9 +663,9 @@ class Minimap extends Sprite {
 	}
 
 	function onFrame(_):Void {
+		var now = Lib.getTimer();
 		if (!visible || !ctx.overlay.visible)
 			return;
-		var now = Lib.getTimer();
 		if (ready && currentFloor() == drawnFloor)
 			updateHeroMarkers();
 		if (now < nextHeroRefresh)
@@ -678,6 +703,14 @@ class Minimap extends Sprite {
 		}
 
 		updateZoom();
+		// Exits are checked four times a second: late exit tiles and gates show up quickly on short floors.
+		if (now >= nextExitCheck && now < nextWallRefresh) {
+			nextExitCheck = now + 250;
+			if (tileSignature() != drawnTileSignature)
+				drawDungeonIfReady();
+			else if (refreshExitColors())
+				drawExitTiles();
+		}
 		if (now >= nextMarkerRefresh) {
 			nextMarkerRefresh = now + MARKER_REFRESH_MS;
 			updateMonsters();
@@ -1124,17 +1157,20 @@ class Minimap extends Sprite {
 			var color = exitColors.get(posKey(position.x, position.y));
 			if (color == null)
 				continue;
+			var guessed = exitPredicted.get(posKey(position.x, position.y)) == 1;
 			pen.beginFill(color);
 			var x = offX + (position.x - minX) * scale;
 			var y = offY + (position.y - minY) * scale;
 			pen.drawRect(x, y, size, size);
 			pen.endFill();
+			if (guessed)
+				drawPredictedStripes(x, y, size);
 			// An outlined marker remains readable even if wall clipping hides the fill.
 			var radius = Math.max(2, Math.min(3.5, size * 0.17));
 			var mx = x + size / 2;
 			var my = y + Math.max(radius, size * 0.23);
-			markers.lineStyle(0.85, 0x171C23);
-			markers.beginFill(color);
+			markers.lineStyle(0.85, guessed ? color : 0x171C23);
+			markers.beginFill(guessed ? 0x171C23 : color);
 			markers.moveTo(mx, my - radius);
 			markers.lineTo(mx + radius, my);
 			markers.lineTo(mx, my + radius);
@@ -1142,6 +1178,24 @@ class Minimap extends Sprite {
 			markers.lineTo(mx, my - radius);
 			markers.endFill();
 		}
+	}
+
+	/** Grey diagonal stripes over a predicted exit (on the marker layer, so wall clipping still sees the fill). */
+	function drawPredictedStripes(x:Float, y:Float, size:Float):Void {
+		var pen = exitMarkers.graphics;
+		pen.lineStyle(0.8, GateColors.UNKNOWN, 0.9);
+		var spacing = Math.max(2.5, size / 4);
+		var offset = spacing;
+		while (offset < size * 2) {
+			var startX = x + Math.max(0, offset - size);
+			var startY = y + Math.min(size, offset);
+			var endX = x + Math.min(size, offset);
+			var endY = y + Math.max(0, offset - size);
+			pen.moveTo(startX, startY);
+			pen.lineTo(endX, endY);
+			offset += spacing;
+		}
+		pen.lineStyle();
 	}
 
 	/** Draw the whole field first. Opaque room fills cover the lines inside each playable room. */

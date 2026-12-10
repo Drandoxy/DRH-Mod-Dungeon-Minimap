@@ -50,6 +50,32 @@ class GateColors {
 		return mode;
 	}
 
+	/**
+	 * The colour the exit tile's own layout asks for, used while its gate has not reached the game yet (the game
+	 * sends far objects only once a hero comes near). The real gate state replaces it as soon as the gate arrives.
+	 */
+	public static function predicted(mode:String):Int {
+		return switch (mode) {
+			case "PLATE", "PLATE_TRAP": ORANGE;
+			case "KILLS", "PLATE_KILLS", "PLATE_KILLS_TRAP", "BOSS_CLEAR": PURPLE;
+			default: UNKNOWN;
+		};
+	}
+
+	/** Whether any gate-like NPC (gate, door or exit gate type) stands on the tile. */
+	public static function hasGate(tile:Dynamic):Bool {
+		for (actor in actorsOn(tile)) {
+			var type:Int = cast actor.type;
+			if (type < 2000000 || type >= 3000000)
+				continue;
+			var suffix = type % 10000;
+			var constant = constantOf(actor);
+			if (suffix == 101 || suffix == 201 || suffix == 301 || (constant != null && constant.indexOf("EXIT_GATE") >= 0))
+				return true;
+		}
+		return false;
+	}
+
 	public static function forTile(tile:Dynamic, mode:String):Int {
 		if (mode == "BOSS_CLEAR")
 			return PURPLE;
@@ -60,14 +86,18 @@ class GateColors {
 		var found = false;
 		var closed = false;
 		var breakable = false;
+		// Plate trap tiles: the trap plate's state, used unless the exit itself can be broken already.
+		var plate = -1;
 		for (actor in actorsOn(tile)) {
 			var type:Int = cast actor.type;
 			if (type < 2000000 || type >= 3000000)
 				continue;
 			var suffix = type % 10000;
 			var triggered = actor.triggerState;
-			if (mode == "PLATE_TRAP" && suffix == 301)
-				return triggered ? GREEN : ORANGE;
+			if (mode == "PLATE_TRAP" && suffix == 301) {
+				plate = triggered ? 1 : 0;
+				continue;
+			}
 			var constant = constantOf(actor);
 			var isExit = constant != null && constant.indexOf("EXIT_GATE") >= 0;
 			if (suffix != 101 && suffix != 201 && !isExit)
@@ -82,6 +112,8 @@ class GateColors {
 		}
 		if (breakable)
 			return CYAN;
+		if (plate >= 0)
+			return plate == 1 ? GREEN : ORANGE;
 		if (closed || mode == "PLATE_TRAP") {
 			return switch (mode) {
 				case "PLATE", "PLATE_TRAP": ORANGE;
