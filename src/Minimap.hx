@@ -5,6 +5,8 @@ import brain.assetRepository.AssetLoadingComponent;
 import brain.assetRepository.SwfAsset;
 import facade.DBFacade;
 import gameMasterDictionary.GMChest;
+import openfl.display.DisplayObject;
+import openfl.display.DisplayObjectContainer;
 import openfl.display.MovieClip;
 import openfl.geom.Matrix;
 import box2D.collision.shapes.B2PolygonShape;
@@ -79,6 +81,8 @@ class Minimap extends Sprite {
 	var xpLabel:TextField;
 	var assets:AssetLoadingComponent;
 	var counterArt:Array<BitmapData> = [];
+	// Kept for the session: taking it out of the whole HUD on every floor is wasteful.
+	static var xpStar:BitmapData = null;
 	var destroyed = false;
 
 	var exitModes:Map<String, String> = new Map();
@@ -184,9 +188,18 @@ class Minimap extends Sprite {
 		var counterTop = footerTop + (FOOTER_H + PAD - 18) / 2;
 		var xpLeft = PAD + 70;
 		assets = new AssetLoadingComponent(ctx.core.facade);
-		addCounterIcon("Resources/Art2D/UI/db_UI_HUD.swf", "coin_icon", PAD, footerTop, 19);
-		// Embedded: on DRH 20 the doober SWF no longer exists (loading it failed on every floor).
-		placeCounterIcon(XpStarArt.bitmap(), xpLeft + 0.75, footerTop, 16.5);
+		loadIcon("Resources/Art2D/UI/db_UI_HUD.swf", "coin_icon", function(art) {
+			counterArt.push(art);
+			placeCounterIcon(art, PAD, footerTop + 1, 19, 0xFFE27A);
+		}, coinFace);
+		// The star behind the hero's level in the game's HUD.
+		if (xpStar != null)
+			placeCounterIcon(xpStar, xpLeft, footerTop, 19, 0x9BE4FF);
+		else
+			loadIcon("Resources/Art2D/UI/db_UI_HUD.swf", "ui_hud", function(art) {
+				xpStar = art;
+				placeCounterIcon(xpStar, xpLeft, footerTop, 19, 0x9BE4FF);
+			}, levelStar);
 		goldLabel = label(new TextFormat("Arial", 12, 0xFFD700, true), PAD + 18, counterTop, 46);
 		xpLabel = label(new TextFormat("Arial", 12, 0x58C9FF, true), xpLeft + 18, counterTop, 46);
 		footer.addChild(goldLabel);
@@ -365,18 +378,39 @@ class Minimap extends Sprite {
 		clampMapView();
 	}
 
-	function addCounterIcon(path:String, symbol:String, x:Float, footerTop:Float, size:Float):Void {
-		loadIcon(path, symbol, function(art) placeCounterIcon(art, x, footerTop, size));
-	}
-
-	function placeCounterIcon(art:BitmapData, x:Float, footerTop:Float, size:Float):Void {
-		counterArt.push(art);
+	// A counter icon with a soft glow, 2 px above the middle so it lines up with its number.
+	function placeCounterIcon(art:BitmapData, x:Float, footerTop:Float, size:Float, glow:Int):Void {
 		var icon = new Bitmap(art);
 		icon.smoothing = true;
 		icon.scaleX = icon.scaleY = size / Math.max(art.width, art.height);
 		icon.x = x + (19 - icon.width) / 2;
-		icon.y = footerTop + (FOOTER_H + PAD - icon.height) / 2;
+		icon.y = footerTop + (FOOTER_H + PAD - icon.height) / 2 - 2;
+		icon.filters = [new GlowFilter(glow, 0.8, 5, 5, 1.5)];
 		footer.addChild(icon);
+	}
+
+	/** The coin itself: the icon is a button with an invisible hit area twice its size, which made the picture small. */
+	static function coinFace(icon:MovieClip):DisplayObject {
+		if (icon.numChildren > 0 && Std.isOfType(icon.getChildAt(0), DisplayObjectContainer)) {
+			var button:DisplayObjectContainer = cast icon.getChildAt(0);
+			var face = button.getChildByName("up");
+			if (face != null)
+				return face;
+		}
+		return icon;
+	}
+
+	/** The picture right below the level number in the HUD's XP panel, without the bar and the ring around it. */
+	static function levelStar(hud:MovieClip):DisplayObject {
+		var panel:DisplayObjectContainer = cast hud.getChildByName("UI_XP");
+		var i = panel.getChildIndex(panel.getChildByName("xp_level")) - 1;
+		while (i >= 0) {
+			var child = panel.getChildAt(i);
+			if (Std.isOfType(child, DisplayObjectContainer))
+				return child;
+			i--;
+		}
+		return null;
 	}
 
 	function loadChestIcon(id:UInt):Void {
@@ -390,7 +424,8 @@ class Minimap extends Sprite {
 	}
 
 	// Capture the game's own icon once so markers do not run SWF timelines.
-	function loadIcon(path:String, symbol:String, ready:BitmapData->Void):Void {
+	// With `part`, only that part of the symbol.
+	function loadIcon(path:String, symbol:String, ready:BitmapData->Void, ?part:MovieClip->DisplayObject):Void {
 		if (path == null || path == "" || symbol == null || symbol == "")
 			return;
 		assets.getSwfAsset(DBFacade.buildFullDownloadPath(path), function(asset:SwfAsset) {
@@ -401,14 +436,17 @@ class Minimap extends Sprite {
 				if (clip == null)
 					return;
 				clip.stop();
-				var bounds = clip.getBounds(clip);
+				var node:DisplayObject = part == null ? clip : part(clip);
+				if (node == null)
+					return;
+				var bounds = node.getBounds(node);
 				var longest = Math.max(bounds.width, bounds.height);
 				if (!(longest > 0))
 					return;
 				var factor = 96 / longest;
-				var art = new BitmapData(Std.int(Math.ceil(bounds.width * factor)) + 2, Std.int(Math.ceil(bounds.height * factor)) + 2, true, 0);
+				var art = new BitmapData(Std.int(Math.ceil(bounds.width * factor)) + 8, Std.int(Math.ceil(bounds.height * factor)) + 8, true, 0);
 				try {
-					art.draw(clip, new Matrix(factor, 0, 0, factor, 1 - bounds.x * factor, 1 - bounds.y * factor), null, null, null, true);
+					art.draw(node, new Matrix(factor, 0, 0, factor, 4 - bounds.x * factor, 4 - bounds.y * factor), null, null, null, true);
 				} catch (error:Dynamic) {
 					art.dispose();
 					throw error;
@@ -418,6 +456,9 @@ class Minimap extends Sprite {
 					art.dispose();
 					return;
 				}
+				// A clear rim, or the smoothed picture's edges look cut off.
+				visibleBounds.inflate(2, 2);
+				visibleBounds = visibleBounds.intersection(art.rect);
 				var trimmed = new BitmapData(Std.int(visibleBounds.width), Std.int(visibleBounds.height), true, 0);
 				trimmed.copyPixels(art, visibleBounds, new openfl.geom.Point());
 				art.dispose();
