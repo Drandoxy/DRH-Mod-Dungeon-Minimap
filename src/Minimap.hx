@@ -903,13 +903,16 @@ class Minimap extends Sprite {
 
 	var wallSignature = "";
 
-	/** Count and summed positions of the active wall bodies: changes when a wall appears, goes or moves. */
+	/**
+	 * Count and summed positions of the bodies updateWalls draws: changes when a wall appears, goes or
+	 * moves. Moving monsters and players are left out, so the wall layer is not redrawn while they walk.
+	 */
 	function wallSet(floor:DistributedDungeonFloor):String {
 		var count = 0;
 		var sum = 0.;
 		var body = floor.box2DWorld.GetBodyList();
 		while (body != null) {
-			if (body.IsActive()) {
+			if (body.IsActive() && hasWallFixture(body) && !isTrapBody(body, floor)) {
 				var position = body.GetPosition();
 				count++;
 				sum += position.x * 31 + position.y;
@@ -917,6 +920,18 @@ class Minimap extends Sprite {
 			body = body.GetNext();
 		}
 		return count + ":" + Math.round(sum * 100);
+	}
+
+	/** A solid fixture on the wall collision layer, as updateWalls draws them. */
+	function hasWallFixture(body:B2Body):Bool {
+		var fixture = body.GetFixtureList();
+		while (fixture != null) {
+			var solid = !fixture.IsSensor() && (fixture.GetFilterData().categoryBits & 1) != 0;
+			if (solid && Std.downcast(fixture.GetShape(), B2PolygonShape) != null)
+				return true;
+			fixture = fixture.GetNext();
+		}
+		return false;
 	}
 
 	function isTrapBody(body:B2Body, floor:DistributedDungeonFloor):Bool {
