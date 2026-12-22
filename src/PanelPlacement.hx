@@ -17,6 +17,9 @@ class PanelPlacement {
 	public var mapHeight = DEFAULT_MAP_HEIGHT;
 	public var aspectLocked = true;
 
+	/** Only the map and its border, without header and footer. Kept by the mod's setting, not in the layout file. */
+	public var clean = false;
+
 	var path:String;
 	var ctx:Context;
 
@@ -33,7 +36,7 @@ class PanelPlacement {
 			top = number(data.top, 0, 0, 100000);
 			scale = number(data.scale, 1, 0.55, 2.5);
 			zoom = number(data.zoom, 1, 1, 3);
-			mapWidth = number(data.mapWidth, DEFAULT_MAP_WIDTH, 180, 100000);
+			mapWidth = number(data.mapWidth, DEFAULT_MAP_WIDTH, 100, 100000);
 			mapHeight = number(data.mapHeight, DEFAULT_MAP_HEIGHT, 70, 100000);
 			aspectLocked = data.aspectLocked != false;
 			enabled = data.enabled != false;
@@ -60,6 +63,19 @@ class PanelPlacement {
 		mapWidth = DEFAULT_MAP_WIDTH;
 		mapHeight = DEFAULT_MAP_HEIGHT;
 		return save();
+	}
+
+	/** Changes the look and moves the panel's corner by (dx, dy), so the map itself stays where it was. */
+	public function setClean(on:Bool, dx:Float, dy:Float):Void {
+		if (clean == on)
+			return;
+		clean = on;
+		if (!hasPosition)
+			return;
+		var side = on ? 1 : -1;
+		left = Math.max(0, left + side * dx * scale);
+		top = Math.max(0, top + side * dy * scale);
+		save();
 	}
 
 	public function save():Bool {

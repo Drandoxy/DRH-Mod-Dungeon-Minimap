@@ -77,6 +77,11 @@ class PanelControls {
 		return x > panelWidth - CORNER ? 1 : 0;
 	}
 
+	/** Whether the mouse is where a press moves or resizes the panel. */
+	public function overHandle():Bool {
+		return panel.mouseY <= dragHeaderHeight || corner() != 0;
+	}
+
 	function showCorner(side:Int):Void {
 		var pen = hint.graphics;
 		pen.clear();

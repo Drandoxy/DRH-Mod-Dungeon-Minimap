@@ -37,6 +37,19 @@ class Minimap extends Sprite {
 	static inline var PAD = 6.;
 	static inline var PANEL_W = DEFAULT_MAP_W + PAD * 2;
 	static inline var PANEL_H = DEFAULT_MAP_H + HEADER_H + FOOTER_H + PAD * 2;
+	/** Clean HUD: the border's inner half and a 2 px bezel around the map, and how far down a press still drags. */
+	static inline final CLEAN_EDGE = 3.;
+
+	static inline final CLEAN_DRAG = 10.;
+
+	/** From the full panel's corner to the clean one's, with the map in the same place. */
+	public static inline final CLEAN_SHIFT_X = 3.;
+
+	public static inline final CLEAN_SHIFT_Y = 31.;
+
+	static inline final MIN_MAP_W = 228.;
+	static inline final MIN_CLEAN_MAP_W = 100.;
+	static inline final WHEEL_STEP = 0.25;
 	static inline var TILE_SIZE = 900.;
 	public static inline final DEFAULT_TOP = 110.;
 	public static inline final DEFAULT_BOTTOM = DEFAULT_TOP + PANEL_H;
@@ -115,6 +128,9 @@ class Minimap extends Sprite {
 
 	var controls:PanelControls;
 
+	/** When to save the wheel's zoom (0: nothing to save): once it stops, not on every notch. */
+	var saveZoomAt = 0;
+
 	var mapWidth = DEFAULT_MAP_W;
 	var mapHeight = DEFAULT_MAP_H;
 	var footer = new Sprite();
@@ -141,11 +157,9 @@ class Minimap extends Sprite {
 		this.startTime = startTime;
 		controls = new PanelControls(this, ctx, placement, PANEL_W, PANEL_H, DEFAULT_TOP);
 
-		controls.dragHeaderHeight = HEADER_H;
 		controls.resizeFree = resizePanel;
+		addEventListener(openfl.events.MouseEvent.MOUSE_WHEEL, onWheel);
 		mouseChildren = true;
-		viewport.x = PAD;
-		viewport.y = HEADER_H + PAD;
 		viewport.scrollRect = new Rectangle(0, 0, mapWidth, mapHeight);
 		viewport.mouseEnabled = true;
 		viewport.addEventListener(openfl.events.MouseEvent.MOUSE_DOWN, startPan);
@@ -221,7 +235,8 @@ class Minimap extends Sprite {
 		gateLabel.visible = false;
 		footer.addChild(gateLabel);
 		drawAspectLock();
-		resizePanel(placement.mapWidth + PAD * 2, placement.mapHeight + PANEL_H - DEFAULT_MAP_H);
+		showChrome();
+		resizePanel(placement.mapWidth + chromeWidth(), placement.mapHeight + chromeHeight());
 		for (id in 60001...60008)
 			loadChestIcon(id);
 		loadExitModes();
@@ -268,12 +283,68 @@ class Minimap extends Sprite {
 	function addZoomButton(x:Float, y:Float, increase:Bool):Sprite {
 		return makeButton(increase ? "zoom-in" : "zoom-out", y, function(event:openfl.events.MouseEvent) {
 			event.stopPropagation();
-			resumeFollowAt = 0;
-			zoomLevel = Math.max(1, Math.min(3, zoomLevel + (increase ? 0.125 : -0.125)));
-			placement.zoom = zoomLevel;
+			zoomBy(increase ? 0.125 : -0.125);
 			placement.save();
-			updateZoom();
 		});
+	}
+
+	function zoomBy(step:Float):Void {
+		resumeFollowAt = 0;
+		zoomLevel = Math.max(1, Math.min(3, zoomLevel + step));
+		placement.zoom = zoomLevel;
+		updateZoom();
+	}
+
+	/** Wheel up zooms in, wheel down zooms out, anywhere on the panel. */
+	function onWheel(event:openfl.events.MouseEvent):Void {
+		event.stopPropagation();
+		if (event.delta == 0)
+			return;
+		zoomBy(event.delta > 0 ? WHEEL_STEP : -WHEEL_STEP);
+		saveZoomAt = Lib.getTimer() + 500;
+	}
+
+	function saveZoom():Void {
+		if (saveZoomAt == 0)
+			return;
+		saveZoomAt = 0;
+		placement.save();
+	}
+
+	/** What the panel is wider than its map. */
+	function chromeWidth():Float {
+		return placement.clean ? CLEAN_EDGE * 2 : PAD * 2;
+	}
+
+	/** What the panel is higher than its map. */
+	function chromeHeight():Float {
+		return placement.clean ? CLEAN_EDGE * 2 : PANEL_H - DEFAULT_MAP_H + gateDetailsHeight;
+	}
+
+	/** Header and footer, or (Clean HUD) neither. */
+	function showChrome():Void {
+		var full = !placement.clean;
+		timerLabel.visible = full;
+		floorLabel.visible = full;
+		footer.visible = full;
+		viewport.x = full ? PAD : CLEAN_EDGE;
+		viewport.y = full ? HEADER_H + PAD : CLEAN_EDGE;
+		controls.dragHeaderHeight = full ? HEADER_H : CLEAN_DRAG;
+	}
+
+	/** The Clean HUD setting changed. */
+	public function applyLook():Void {
+		controls.finish(null);
+		endPan(null);
+		if (placement.clean && gateCodes) {
+			gateCodes = false;
+			drawButton(gateButton, "castle", false);
+			gateLabel.visible = false;
+			gateDetailsHeight = 0;
+		}
+		showChrome();
+		resizePanel(mapWidth + chromeWidth(), mapHeight + chromeHeight());
+		controls.layout();
 	}
 
 	function refreshGateDetails():Void {
@@ -317,12 +388,15 @@ class Minimap extends Sprite {
 		gateLabel.height = height;
 		if (height != gateDetailsHeight) {
 			gateDetailsHeight = height;
-			resizePanel(mapWidth + PAD * 2, mapHeight + (PANEL_H - DEFAULT_MAP_H) + height);
+			resizePanel(mapWidth + chromeWidth(), mapHeight + chromeHeight());
 			controls.layout();
 		}
 	}
 
 	function startPan(event:openfl.events.MouseEvent):Void {
+		// Without header and footer the map reaches the edges that move and resize the panel
+		if (placement.clean && controls.overHandle())
+			return;
 		event.stopPropagation();
 		if (zoomLevel <= 1 || stage == null)
 			return;
@@ -485,19 +559,18 @@ class Minimap extends Sprite {
 		endPan(null);
 		resumeFollowAt = 0;
 		var saved = placement.resetGeometry();
-		resizePanel(PANEL_W, PANEL_H + gateDetailsHeight);
+		resizePanel(DEFAULT_MAP_W + chromeWidth(), DEFAULT_MAP_H + chromeHeight());
 		controls.layout();
 		return saved;
 	}
 
 	function resizePanel(width:Float, height:Float):Void {
-		var fixedHeight = PANEL_H - DEFAULT_MAP_H + gateDetailsHeight;
-		mapWidth = Math.max(228, width - PAD * 2);
-		mapHeight = Math.max(70, height - fixedHeight);
+		mapWidth = Math.max(placement.clean ? MIN_CLEAN_MAP_W : MIN_MAP_W, width - chromeWidth());
+		mapHeight = Math.max(70, height - chromeHeight());
 		placement.mapWidth = mapWidth;
 		placement.mapHeight = mapHeight;
-		var panelWidth = mapWidth + PAD * 2;
-		var panelHeight = mapHeight + fixedHeight;
+		var panelWidth = mapWidth + chromeWidth();
+		var panelHeight = mapHeight + chromeHeight();
 		controls.setSize(panelWidth, panelHeight);
 		viewport.scrollRect = new Rectangle(0, 0, mapWidth, mapHeight);
 		wallLayer.scrollRect = new Rectangle(0, 0, mapWidth, mapHeight);
@@ -516,6 +589,15 @@ class Minimap extends Sprite {
 		graphics.lineStyle(1.5, 0x987E56, 0.96);
 		graphics.drawRoundRect(0, 0, panelWidth, panelHeight, 10, 10);
 		graphics.endFill();
+		if (!placement.clean)
+			drawChrome(panelWidth);
+
+		ready = false;
+		redrawAfter = drawnFloor == null ? 0 : Lib.getTimer() + 100;
+	}
+
+	/** The header's plate, the map's frame and the lines between header, map and footer. */
+	function drawChrome(panelWidth:Float):Void {
 		graphics.lineStyle(0, 0, 0);
 		graphics.beginFill(0x212D35, 1);
 		graphics.drawRoundRect(5, 5, panelWidth - 10, HEADER_H - 8, 5, 5);
@@ -529,9 +611,6 @@ class Minimap extends Sprite {
 		graphics.lineTo(panelWidth - 6, HEADER_H);
 		graphics.moveTo(6, HEADER_H + mapHeight + PAD);
 		graphics.lineTo(panelWidth - 6, HEADER_H + mapHeight + PAD);
-
-		ready = false;
-		redrawAfter = drawnFloor == null ? 0 : Lib.getTimer() + 100;
 	}
 
 	function toggleAspectLock(event:openfl.events.MouseEvent):Void {
@@ -688,15 +767,60 @@ class Minimap extends Sprite {
 		return changed;
 	}
 
+	/** Monster dots drawn this sharp: the map can be zoomed in this far without them blurring. **/
+	static inline final DOT_RES = 4;
+
+	var dotData:BitmapData;
+	var dots:Array<Bitmap> = [];
+
+	/**
+	 * One monster dot as a picture, drawn once. The dots are bitmaps sharing it, moved each refresh: redrawing
+	 * them as vector circles made the whole monster layer rasterise and upload again about eight times a second.
+	 */
+	function dotPicture():BitmapData {
+		if (dotData == null) {
+			var radius = 1.8 * DOT_RES;
+			var size = Math.ceil(radius * 2 + 0.35 * DOT_RES + 2);
+			var shape = new openfl.display.Shape();
+			shape.graphics.lineStyle(0.35 * DOT_RES, 0x742C31, 0.8);
+			shape.graphics.beginFill(0xEF5657, 0.94);
+			shape.graphics.drawCircle(size / 2, size / 2, radius);
+			shape.graphics.endFill();
+			dotData = new BitmapData(size, size, true, 0);
+			dotData.draw(shape);
+		}
+		return dotData;
+	}
+
 	function updateMonsters():Void {
-		monsterLayer.graphics.clear();
-		monsterLayer.graphics.lineStyle(0.35, 0x742C31, 0.8);
-		monsterLayer.graphics.beginFill(0xEF5657, 0.94);
 		var floor = ctx.state.floor;
-		if (floor != null)
-			for (m in floor.monsters)
-				monsterLayer.graphics.drawCircle(PAD + offX + (m.x - minX) * scale, HEADER_H + PAD + offY + (m.y - minY) * scale, 1.8);
-		monsterLayer.graphics.endFill();
+		var used = 0;
+		if (floor != null) {
+			var picture = dotPicture();
+			var half = picture.width / DOT_RES / 2;
+			for (m in floor.monsters) {
+				var dot:Bitmap;
+				if (used < dots.length)
+					dot = dots[used];
+				else {
+					dot = new Bitmap(picture, openfl.display.PixelSnapping.NEVER, true);
+					dot.scaleX = dot.scaleY = 1 / DOT_RES;
+					monsterLayer.addChild(dot);
+					dots.push(dot);
+				}
+				dot.x = PAD + offX + (m.x - minX) * scale - half;
+				dot.y = HEADER_H + PAD + offY + (m.y - minY) * scale - half;
+				dot.visible = true;
+				used++;
+			}
+		}
+		hideDots(used);
+	}
+
+	function hideDots(from:Int = 0):Void {
+		for (i in from...dots.length)
+			if (dots[i].visible)
+				dots[i].visible = false;
 	}
 
 	public function invalidateWalls():Void {
@@ -712,6 +836,8 @@ class Minimap extends Sprite {
 		if (now < nextHeroRefresh)
 			return;
 		nextHeroRefresh = now + 33;
+		if (saveZoomAt != 0 && now >= saveZoomAt)
+			saveZoom();
 		controls.layout();
 
 		var floor = currentFloor();
@@ -772,10 +898,21 @@ class Minimap extends Sprite {
 		}
 	}
 
+	/** What the breakable layer shows: it is redrawn only when this changes (the layer's glow is re-rendered on each redraw). */
+	var breakableSignature = "";
+
 	function updateBreakables():Void {
 		var pen = breakableLayer.graphics;
-		pen.clear();
 		var floor = currentFloor();
+		var sign = floor == null ? "" : scale + ":" + offX + ":" + offY + ":" + minX + ":" + minY;
+		if (floor != null)
+			for (npc in refs.breakableWalls)
+				if (npc.distributedDungeonFloor == floor && !npc.isDestroyed && npc.hasPosition && npc.hitPoints != 0 && npc.isAttackable)
+					sign += "|" + npc.id + "@" + Math.round(npc.positionX) + "," + Math.round(npc.positionY);
+		if (sign == breakableSignature)
+			return;
+		breakableSignature = sign;
+		pen.clear();
 		if (floor == null)
 			return;
 
@@ -1198,8 +1335,9 @@ class Minimap extends Sprite {
 		drawnFloor = currentFloor();
 		nextMarkerRefresh = 0;
 		nextWallRefresh = Lib.getTimer() + WALL_REFRESH_MS;
-		monsterLayer.graphics.clear(); // no stale dots from the previous floor
+		hideDots(); // no stale dots from the previous floor
 		breakableLayer.graphics.clear();
+		breakableSignature = "";
 		ready = true;
 	}
 
@@ -1337,6 +1475,13 @@ class Minimap extends Sprite {
 
 	public function destroy():Void {
 		destroyed = true;
+		saveZoom();
+		removeEventListener(openfl.events.MouseEvent.MOUSE_WHEEL, onWheel);
+		monsterLayer.removeChildren();
+		dots = [];
+		if (dotData != null)
+			dotData.dispose();
+		dotData = null;
 		if (assets != null)
 			assets.destroy();
 		assets = null;
@@ -1368,6 +1513,6 @@ class Minimap extends Sprite {
 				mapContent.removeChild(m);
 		markersByHero.clear();
 		markerMotion.clear();
-		monsterLayer.graphics.clear();
+		hideDots();
 	}
 }

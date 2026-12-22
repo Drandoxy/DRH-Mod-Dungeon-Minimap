@@ -42,6 +42,13 @@ class Main extends Mod {
 	override public function init(context:Context):Void {
 		ctx = context;
 		mapPlacement.load(context, "minimap");
+		var clean = context.settings.flag("cleanHud", "Clean HUD", "Shows only the map and its border. Drag its top edge to move it.", false);
+		mapPlacement.clean = clean.value;
+		clean.onChange(function(on) {
+			mapPlacement.setClean(on, Minimap.CLEAN_SHIFT_X, Minimap.CLEAN_SHIFT_Y);
+			if (minimap != null)
+				minimap.applyLook();
+		});
 		context.settings.button("resetMinimapLayout", "Reset minimap size and location", "Reset").onPress(function() {
 			var saved = minimap == null ? mapPlacement.resetGeometry() : minimap.resetGeometry();
 			if (saved)
