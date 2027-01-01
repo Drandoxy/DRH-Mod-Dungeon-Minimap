@@ -57,7 +57,7 @@ One screenshot per palette, ordered by first appearance in the campaign.
   </tr>
 </table>
 
-Requires DRH 18 to 21 and Mod API 1.4.0 or a compatible later 1.x version. [GPLv3](LICENSE).
+Requires DRH 18 to 22 and Mod API 1.4.0 or a compatible later 1.x version. [GPLv3](LICENSE).
 
 Footer button icons are from [Lucide](https://lucide.dev), with their license included in `Resources/lucide-LICENSE.txt`.
 
